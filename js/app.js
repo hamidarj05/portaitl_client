@@ -1,170 +1,159 @@
-document.addEventListener('DOMContentLoaded', function() {
-    // Éléments du DOM
-    const clientList = document.getElementById('clientList');
-    const clientForm = document.getElementById('clientForm');
-    const modal = document.getElementById('clientModal');
-    const modalTitle = document.getElementById('modalTitle');
-    const addClientBtn = document.getElementById('addClientBtn');
-    const closeBtn = document.querySelector('.close');
-    
-    // Charger la liste des clients au chargement de la page
+const apiBasePath = "php";
+
+const clientForm = document.getElementById("client-form");
+const clientIdInput = document.getElementById("client-id");
+const firstNameInput = document.getElementById("first-name");
+const lastNameInput = document.getElementById("last-name");
+const emailInput = document.getElementById("email");
+const phoneInput = document.getElementById("phone");
+const submitButton = document.getElementById("submit-button");
+const cancelEditButton = document.getElementById("cancel-edit-button");
+const formTitle = document.getElementById("form-title");
+const formError = document.getElementById("form-error");
+const formSuccess = document.getElementById("form-success");
+
+const clientsBody = document.getElementById("clients-body");
+const emptyMessage = document.getElementById("empty-message");
+
+function init() {
+    clientForm.addEventListener("submit", handleSubmit);
+    cancelEditButton.addEventListener("click", resetForm);
     loadClients();
-    
-    // Événements
-    addClientBtn.addEventListener('click', () => openModal());
-    closeBtn.addEventListener('click', () => closeModal());
-    window.addEventListener('click', (e) => {
-        if (e.target === modal) {
-            closeModal();
-        }
-    });
-    
-    // Gestion de la soumission du formulaire
-    clientForm.addEventListener('submit', function(e) {
-        e.preventDefault();
-        
-        const formData = new FormData(this);
-        const clientId = document.getElementById('clientId').value;
-        const url = clientId ? `php/edit_client.php?id=${clientId}` : 'php/add_client.php';
-        
-        fetch(url, {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                closeModal();
-                loadClients();
-                clientForm.reset();
-            } else {
-                alert('Erreur: ' + (data.message || 'Une erreur est survenue'));
-            }
-        })
-        .catch(error => {
-            console.error('Erreur:', error);
-            alert('Une erreur est survenue lors de la communication avec le serveur');
+}
+
+function loadClients() {
+    fetch(`${apiBasePath}/clients.php`)
+        .then(handleFetchResponse)
+        .then(renderClients)
+        .catch(displayLoadError);
+}
+
+function handleFetchResponse(response) {
+    if (!response.ok) {
+        throw new Error(`Erreur HTTP ${response.status}`);
+    }
+    return response.json();
+}
+
+function renderClients(clients) {
+    clientsBody.innerHTML = "";
+
+    if (!Array.isArray(clients) || clients.length === 0) {
+        emptyMessage.classList.remove("hidden");
+        return;
+    }
+
+    emptyMessage.classList.add("hidden");
+
+    for (const client of clients) {
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+            <td>${client.id}</td>
+            <td>${escapeHtml(client.firstName)}</td>
+            <td>${escapeHtml(client.lastName)}</td>
+            <td>${escapeHtml(client.email)}</td>
+            <td>${escapeHtml(client.phone || "")}</td>
+            <td>
+                <div class="action-buttons">
+                    <button class="btn small secondary" data-edit="${client.id}">Modifier</button>
+                    <button class="btn small" data-delete="${client.id}">Supprimer</button>
+                </div>
+            </td>
+        `;
+
+        clientsBody.appendChild(row);
+    }
+
+    attachRowEventHandlers(clients);
+}
+
+function attachRowEventHandlers(clients) {
+    const editButtons = document.querySelectorAll("[data-edit]");
+    for (const button of editButtons) {
+        button.addEventListener("click", () => {
+            const id = Number.parseInt(button.dataset.edit, 10);
+            const client = clients.find(c => c.id === id);
+            if (client) startEditClient(client);
         });
-    });
-    
-    // Fonction pour charger la liste des clients
-    function loadClients() {
-        fetch('php/clients.php')
-            .then(response => response.json())
-            .then(clients => {
-                if (clients.length === 0) {
-                    clientList.innerHTML = '<p>Aucun client enregistré pour le moment.</p>';
-                    return;
-                }
-                
-                const table = document.createElement('table');
-                table.innerHTML = `
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Nom</th>
-                            <th>Prénom</th>
-                            <th>Email</th>
-                            <th>Téléphone</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${clients.map(client => `
-                            <tr>
-                                <td>${client.id}</td>
-                                <td>${escapeHtml(client.nom)}</td>
-                                <td>${escapeHtml(client.prenom)}</td>
-                                <td>${escapeHtml(client.email)}</td>
-                                <td>${escapeHtml(client.telephone || 'N/A')}</td>
-                                <td>
-                                    <button class="action-btn edit-btn" onclick="editClient(${client.id})">Modifier</button>
-                                    <button class="action-btn delete-btn" onclick="deleteClient(${client.id})">Supprimer</button>
-                                </td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                `;
-                
-                clientList.innerHTML = '';
-                clientList.appendChild(table);
-            })
-            .catch(error => {
-                console.error('Erreur:', error);
-                clientList.innerHTML = '<p>Erreur lors du chargement des clients</p>';
-            });
     }
-    
-    // Fonction pour ouvrir la modal d'ajout/modification
-    function openModal(client = null) {
-        const form = document.getElementById('clientForm');
-        if (client) {
-            modalTitle.textContent = 'Modifier le client';
-            document.getElementById('clientId').value = client.id;
-            document.getElementById('nom').value = client.nom;
-            document.getElementById('prenom').value = client.prenom;
-            document.getElementById('email').value = client.email;
-            document.getElementById('telephone').value = client.telephone || '';
-        } else {
-            modalTitle.textContent = 'Ajouter un client';
-            form.reset();
-            document.getElementById('clientId').value = '';
-        }
-        modal.style.display = 'block';
+
+    const deleteButtons = document.querySelectorAll("[data-delete]");
+    for (const button of deleteButtons) {
+        button.addEventListener("click", () => {
+            const id = Number.parseInt(button.dataset.delete, 10);
+            if (Number.isNaN(id)) return;
+
+            if (globalThis.confirm("Supprimer ce client ?")) {
+                deleteClient(id);
+            }
+        });
     }
-    
-    
-    // Fonction pour échapper les caractères HTML
-    function escapeHtml(unsafe) {
-        if (unsafe === null || unsafe === undefined) return '';
-        return unsafe
-            .toString()
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
+}
+
+function startEditClient(client) {
+    clientIdInput.value = client.id;
+    firstNameInput.value = client.firstName;
+    lastNameInput.value = client.lastName;
+    emailInput.value = client.email;
+    phoneInput.value = client.phone || "";
+
+    formTitle.textContent = "Modifier un client";
+    submitButton.textContent = "Enregistrer";
+    cancelEditButton.classList.remove("hidden");
+    clearMessages();
+}
+
+function resetForm() {
+    clientIdInput.value = "";
+    clientForm.reset();
+    formTitle.textContent = "Ajouter un client";
+    submitButton.textContent = "Ajouter";
+    cancelEditButton.classList.add("hidden");
+    clearMessages();
+}
+
+function handleSubmit(event) {
+    event.preventDefault();
+    clearMessages();
+
+    const client = buildClientFromForm();
+    if (!client) return;
+
+    const isEdit = Boolean(clientIdInput.value);
+
+    if (isEdit) {
+        updateClient(client);
+    } else {
+        createClient(client);
     }
-    
-    // Fonction pour fermer la modal
-    function closeModal() {
-        modal.style.display = 'none';
+}
+
+function buildClientFromForm() {
+    const firstName = firstNameInput.value.trim();
+    const lastName = lastNameInput.value.trim();
+    const email = emailInput.value.trim();
+    const phone = phoneInput.value.trim();
+
+    if (!firstName || !lastName || !email) {
+        showError("Veuillez remplir tous les champs obligatoires.");
+        return null;
     }
-    
-    // Exposer les fonctions au scope global pour les appels depuis le HTML
-    window.editClient = function(id) {
-        fetch(`php/clients.php?id=${id}`)
-            .then(response => response.json())
-            .then(client => {
-                if (client) {
-                    openModal(client);
-                } else {
-                    alert('Client non trouvé');
-                }
-            })
-            .catch(error => {
-                console.error('Erreur:', error);
-                alert('Erreur lors de la récupération des données du client');
-            });
+
+    return {
+        id: clientIdInput.value ? Number.parseInt(clientIdInput.value, 10) : null,
+        firstName,
+        lastName,
+        email,
+        phone
     };
-    
-    window.deleteClient = function(id) {
-        if (confirm('Êtes-vous sûr de vouloir supprimer ce client ?')) {
-            fetch(`php/delete_client.php?id=${id}`, {
-                method: 'DELETE'
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    loadClients();
-                } else {
-                    alert('Erreur: ' + (data.message || 'Impossible de supprimer le client'));
-                }
-            })
-            .catch(error => {
-                console.error('Erreur:', error);
-                alert('Erreur lors de la suppression du client');
-            });
-        }
-    };
-});
+}
+
+function escapeHtml(text) {
+    return text
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+}
